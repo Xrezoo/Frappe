@@ -28,6 +28,8 @@ frappe.ui.form.on("Sales Order", {
 				color = "yellow";
 			} else if (doc.stock_qty <= doc.delivered_qty) {
 				color = "green";
+			} else if (doc.is_closed) {
+				color = "red";
 			} else {
 				color = "orange";
 			}
@@ -957,20 +959,6 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 						},
 						__("Status")
 					);
-
-					if (flt(doc.per_delivered) < 100 || flt(doc.per_billed) < 100) {
-						// close
-						this.frm.add_custom_button(__("Close"), () => this.close_sales_order(), __("Status"));
-					}
-				} else if (doc.status === "Closed") {
-					// un-close
-					this.frm.add_custom_button(
-						__("Re-open"),
-						function () {
-							me.frm.cscript.update_status("Re-open", "Draft");
-						},
-						__("Status")
-					);
 				}
 			}
 			if (doc.status !== "Closed") {
@@ -990,10 +978,16 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 								() => this.hold_sales_order(),
 								__("Status")
 							);
-							// close
+
 							this.frm.add_custom_button(
-								__("Close"),
-								() => this.close_sales_order(),
+								__("Close items"),
+								() => this.close_or_reopen_selected_items("Closed"),
+								__("Status")
+							);
+
+							this.frm.add_custom_button(
+								__("Re-open items"),
+								() => this.close_or_reopen_selected_items("Re-open"),
 								__("Status")
 							);
 						}
@@ -1717,7 +1711,7 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 			me.frm.doc.items.forEach((d) => {
 				let ordered_qty = me.get_ordered_qty(d, me.frm.doc);
 				let pending_qty = (flt(d.stock_qty) - ordered_qty) / flt(d.conversion_factor);
-				if (pending_qty > 0) {
+				if (pending_qty > 0 && !d.is_closed) {
 					po_items.push({
 						name: d.name,
 						item_name: d.item_name,
@@ -1787,8 +1781,121 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 		});
 		d.show();
 	}
+
+	close_or_reopen_selected_items(status) {
+		var me = this;
+		this.data = this.frm.doc.items
+			.filter((d) => (status === "Closed" ? d.qty > flt(d.delivered_qty) && !d.is_closed : d.is_closed))
+			.map((d) => {
+				return {
+					docname: d.name,
+					item_code: d.item_code,
+					qty: d.qty,
+					is_closed: d.is_closed,
+					delivered_qty: d.delivered_qty,
+					__checked: 1,
+				};
+			});
+		if (!this.data.length) {
+			frappe.msgprint(
+				status === "Closed"
+					? __("No items available to close")
+					: __("No closed items available to re-open")
+			);
+			return;
+		}
+		const item_fields = [
+			{
+				fieldtype: "Link",
+				fieldname: "item_code",
+				options: "Item",
+				in_list_view: 1,
+				read_only: 1,
+			},
+			{
+				fieldtype: "Float",
+				fieldname: "qty",
+				read_only: 1,
+				in_list_view: 1,
+				label: __("Qty"),
+			},
+		];
+		var d = new frappe.ui.Dialog({
+			title: status === "Closed" ? __("Close Selected Items") : __("Re-open Selected Items"),
+			size: "large",
+			fields: [
+				{
+					fieldname: "items",
+					fieldtype: "Table",
+					label: __("Items"),
+					cannot_add_rows: true,
+					in_place_edit: true,
+					fields: item_fields,
+					data: this.data,
+					get_data: () => {
+						return this.data;
+					},
+				},
+			],
+			primary_action_label: status === "Closed" ? __("Close") : __("Re-open"),
+			primary_action: function () {
+				let values = d.get_values();
+
+				if (values.select_all) {
+					if (status === "Closed") {
+						me.close_sales_order();
+					} else {
+						me.reopen_sales_order();
+					}
+					d.hide();
+					return;
+				}
+				let selected_items = (values.items || []).filter((row) => row.__checked);
+				if (selected_items.length == me.data.length) {
+					if (status === "Close") {
+						me.close_sales_order();
+					} else {
+						me.reopen_sales_order();
+					}
+					d.hide();
+					return;
+				}
+				if (!selected_items.length) {
+					frappe.msgprint(
+						status === "Closed"
+							? __("Please select at least one item to close")
+							: __("Please select at least one item to re-open")
+					);
+					return;
+				}
+				frappe.call({
+					method: "erpnext.selling.doctype.sales_order.sales_order.close_or_reopen_selected_items",
+					args: { sales_order: me.frm.doc.name, selected_items: selected_items, status: status },
+					callback: (r) => {
+						if (!r.exc) {
+							d.hide();
+							me.frm.reload_doc();
+							frappe.show_alert({
+								message:
+									status === "Close"
+										? __("Selected items closed")
+										: __("Selected items re-opened"),
+								indicator: "green",
+							});
+						}
+					},
+				});
+			},
+		});
+
+		d.show();
+	}
+
 	close_sales_order() {
 		this.frm.cscript.update_status("Close", "Closed");
+	}
+	reopen_sales_order() {
+		this.frm.cscript.update_status("Re-open", "Draft");
 	}
 	update_status(label, status) {
 		var doc = this.frm.doc;
