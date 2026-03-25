@@ -5,6 +5,11 @@ const doctype_list = [
 	"Purchase Order",
 	"Purchase Invoice",
 	"POS Invoice",
+<<<<<<< HEAD
+=======
+	"Quotation",
+	"Request for Quotation",
+>>>>>>> 4307cd5b1c (feat: default print format for Quotation)
 ];
 const allowed_print_formats = [
 	"Sales Order Standard",
@@ -19,6 +24,9 @@ const allowed_print_formats = [
 	"Purchase Invoice with Item Image",
 	"POS Invoice Standard",
 	"POS Invoice with Item Image",
+	"Quotation Standard",
+	"Quotation with Item Image",
+	"Request for Quotation with Item Image",
 ];
 const allowed_letterheads = ["Company Letterhead", "Company Letterhead - Grey"];
 
